@@ -1,0 +1,1377 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Panorama Studio" />
+  <meta name="theme-color" content="#080c14" />
+  <title>Panorama Studio — 5-Photo Stitcher & OpenAI Vision</title>
+  <style>
+    *, *::before, *::after {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    :root {
+      --bg-base: #080c14;
+      --bg-surface: rgba(17, 24, 39, 0.78);
+      --bg-elevated: rgba(30, 41, 59, 0.65);
+      --border-subtle: rgba(148, 163, 184, 0.16);
+      --border-strong: rgba(56, 189, 248, 0.45);
+      --text-primary: #f8fafc;
+      --text-secondary: #94a3b8;
+      --accent-cyan: #38bdf8;
+      --accent-indigo: #6366f1;
+      --accent-emerald: #10b981;
+      --accent-rose: #f43f5e;
+    }
+
+    body {
+      margin: 0;
+      padding: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background-color: var(--bg-base);
+      background-image:
+        radial-gradient(ellipse 80% 50% at 50% -15%, rgba(56, 189, 248, 0.18), transparent),
+        radial-gradient(ellipse 60% 45% at 85% 10%, rgba(99, 102, 241, 0.14), transparent);
+      color: var(--text-primary);
+      min-height: 100vh;
+      line-height: 1.5;
+    }
+
+    .container {
+      max-width: 1020px;
+      margin: 0 auto;
+      padding: 24px 16px 56px;
+    }
+
+    /* Header */
+    .app-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 14px;
+      margin-bottom: 22px;
+    }
+
+    .brand-group {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .brand-icon {
+      width: 46px;
+      height: 46px;
+      border-radius: 14px;
+      background: linear-gradient(135deg, var(--accent-cyan), var(--accent-indigo));
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 10px 25px -5px rgba(56, 189, 248, 0.4);
+      flex-shrink: 0;
+    }
+
+    .app-title {
+      margin: 0;
+      font-size: 1.38rem;
+      font-weight: 700;
+      letter-spacing: -0.025em;
+      background: linear-gradient(to right, #ffffff, #cbd5e1);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .app-subtitle {
+      margin: 2px 0 0;
+      font-size: 0.85rem;
+      color: var(--text-secondary);
+    }
+
+    .offline-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 14px;
+      border-radius: 999px;
+      background: rgba(16, 185, 129, 0.12);
+      border: 1px solid rgba(16, 185, 129, 0.35);
+      color: #6ee7b7;
+      font-size: 0.8rem;
+      font-weight: 600;
+      backdrop-filter: blur(8px);
+    }
+
+    .pulse-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--accent-emerald);
+      box-shadow: 0 0 8px var(--accent-emerald);
+    }
+
+    /* Glass Panels */
+    .panel {
+      background: var(--bg-surface);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid var(--border-subtle);
+      border-radius: 20px;
+      padding: 20px;
+      margin-bottom: 18px;
+      box-shadow: 0 20px 40px -15px rgba(0, 0, 0, 0.55);
+    }
+
+    /* Upload Dropzone */
+    .dropzone {
+      border: 1.5px dashed rgba(148, 163, 184, 0.35);
+      border-radius: 16px;
+      padding: 28px 16px;
+      text-align: center;
+      cursor: pointer;
+      background: rgba(15, 23, 42, 0.55);
+      transition: all 0.2s ease;
+    }
+
+    .dropzone:hover, .dropzone.dragover {
+      border-color: var(--accent-cyan);
+      background: rgba(56, 189, 248, 0.08);
+      transform: translateY(-1px);
+    }
+
+    .dropzone-icon {
+      width: 48px;
+      height: 48px;
+      margin: 0 auto 10px;
+      border-radius: 14px;
+      background: rgba(56, 189, 248, 0.12);
+      color: var(--accent-cyan);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .dropzone-title {
+      font-size: 1.02rem;
+      font-weight: 600;
+      margin: 0 0 4px;
+      color: var(--text-primary);
+    }
+
+    .dropzone-desc {
+      font-size: 0.84rem;
+      color: var(--text-secondary);
+      margin: 0 0 16px;
+    }
+
+    /* Buttons */
+    button, .btn-save {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 11px 18px;
+      border-radius: 12px;
+      border: 1px solid transparent;
+      font-size: 0.92rem;
+      font-weight: 600;
+      cursor: pointer;
+      text-decoration: none;
+      transition: all 0.16s ease;
+    }
+
+    button:active:not(:disabled), .btn-save:active {
+      transform: scale(0.97);
+    }
+
+    button:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
+    button.primary {
+      background: linear-gradient(135deg, #0ea5e9, #4f46e5);
+      color: #ffffff;
+      box-shadow: 0 8px 20px -4px rgba(14, 165, 233, 0.45);
+    }
+
+    button.primary:hover:not(:disabled) {
+      filter: brightness(1.08);
+      box-shadow: 0 10px 24px -4px rgba(14, 165, 233, 0.6);
+    }
+
+    button.secondary {
+      background: var(--bg-elevated);
+      color: var(--text-primary);
+      border-color: var(--border-subtle);
+    }
+
+    button.secondary:hover:not(:disabled) {
+      background: rgba(51, 65, 85, 0.8);
+      border-color: rgba(148, 163, 184, 0.35);
+    }
+
+    button.danger {
+      background: rgba(244, 63, 94, 0.12);
+      color: #fda4af;
+      border-color: rgba(244, 63, 94, 0.3);
+    }
+
+    button.danger:hover:not(:disabled) {
+      background: rgba(244, 63, 94, 0.22);
+    }
+
+    .btn-save {
+      background: linear-gradient(135deg, #10b981, #059669);
+      color: #ffffff;
+      box-shadow: 0 8px 20px -4px rgba(16, 185, 129, 0.45);
+    }
+
+    .btn-save:hover {
+      filter: brightness(1.08);
+    }
+
+    /* Filmstrip Grid */
+    .filmstrip-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 18px;
+      margin-bottom: 12px;
+    }
+
+    .count-pill {
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: var(--text-secondary);
+      background: rgba(15, 23, 42, 0.7);
+      padding: 5px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--border-subtle);
+    }
+
+    .slots-grid {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 12px;
+    }
+
+    @media (max-width: 720px) {
+      .slots-grid {
+        grid-template-columns: repeat(auto-fill, minmax(135px, 1fr));
+      }
+    }
+
+    .slot {
+      background: rgba(15, 23, 42, 0.75);
+      border: 1px solid var(--border-subtle);
+      border-radius: 14px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      transition: transform 0.15s ease, border-color 0.15s ease;
+    }
+
+    .slot.filled {
+      border-color: rgba(56, 189, 248, 0.3);
+    }
+
+    .slot-media {
+      position: relative;
+      aspect-ratio: 3 / 4;
+      background: #060911;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+
+    .slot-media img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .slot-empty-label {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      color: #475569;
+      font-size: 0.78rem;
+      font-weight: 600;
+    }
+
+    .slot-index {
+      position: absolute;
+      top: 8px;
+      left: 8px;
+      background: rgba(8, 12, 20, 0.82);
+      backdrop-filter: blur(6px);
+      color: #f8fafc;
+      font-size: 0.74rem;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+    }
+
+    .slot-controls {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 7px 8px;
+      background: rgba(15, 23, 42, 0.9);
+      border-top: 1px solid var(--border-subtle);
+      gap: 4px;
+    }
+
+    .mini-btn {
+      padding: 5px 9px;
+      font-size: 0.78rem;
+      border-radius: 8px;
+      background: rgba(30, 41, 59, 0.85);
+      color: var(--text-primary);
+      border: 1px solid var(--border-subtle);
+    }
+
+    .mini-btn.del {
+      color: #fda4af;
+      border-color: rgba(244, 63, 94, 0.25);
+    }
+
+    /* Action Bar */
+    .action-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-top: 18px;
+      padding-top: 16px;
+      border-top: 1px solid var(--border-subtle);
+    }
+
+    .action-left {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    /* Optional OpenAI Assistant Drawer */
+    .ai-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    .ai-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: rgba(99, 102, 241, 0.16);
+      border: 1px solid rgba(99, 102, 241, 0.35);
+      color: #c7d2fe;
+      font-size: 0.75rem;
+      font-weight: 600;
+    }
+
+    .ai-body {
+      margin-top: 14px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border-subtle);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .ai-body.hidden {
+      display: none;
+    }
+
+    .ai-key-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .ai-input {
+      flex: 1;
+      min-width: 210px;
+      background: rgba(9, 13, 22, 0.85);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-primary);
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 0.86rem;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+
+    .ai-input:focus {
+      outline: none;
+      border-color: var(--accent-cyan);
+    }
+
+    .ai-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .ai-result {
+      background: rgba(9, 13, 22, 0.72);
+      border: 1px solid rgba(99, 102, 241, 0.3);
+      border-radius: 12px;
+      padding: 12px 14px;
+      font-size: 0.88rem;
+      color: #e2e8f0;
+      line-height: 1.55;
+      white-space: pre-wrap;
+      display: none;
+    }
+
+    .ai-result.visible {
+      display: block;
+    }
+
+    /* Status & Result Preview */
+    .status-banner {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 12px 16px;
+      border-radius: 14px;
+      background: rgba(15, 23, 42, 0.75);
+      border: 1px solid var(--border-subtle);
+      font-size: 0.88rem;
+      color: var(--text-secondary);
+    }
+
+    .status-banner.success {
+      background: rgba(16, 185, 129, 0.12);
+      border-color: rgba(16, 185, 129, 0.4);
+      color: #6ee7b7;
+    }
+
+    .status-banner.error {
+      background: rgba(244, 63, 94, 0.12);
+      border-color: rgba(244, 63, 94, 0.4);
+      color: #fda4af;
+    }
+
+    .output-viewer {
+      margin-top: 16px;
+      border-radius: 16px;
+      overflow: hidden;
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      background: #05080f;
+      box-shadow: 0 24px 48px -12px rgba(0, 0, 0, 0.75);
+      display: none;
+      animation: fadeUp 0.3s ease;
+    }
+
+    .output-viewer.visible {
+      display: block;
+    }
+
+    .output-topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 14px;
+      background: rgba(15, 23, 42, 0.92);
+      border-bottom: 1px solid var(--border-subtle);
+      font-size: 0.8rem;
+      color: var(--text-secondary);
+    }
+
+    .output-canvas-wrap {
+      padding: 10px;
+      background:
+        radial-gradient(circle at center, rgba(30, 41, 59, 0.35), rgba(5, 8, 15, 0.95));
+      display: flex;
+      justify-content: center;
+      align-items: center;
+    }
+
+    canvas#outCanvas {
+      display: block;
+      width: 100%;
+      height: auto;
+      max-height: 72vh;
+      object-fit: contain;
+      border-radius: 10px;
+    }
+
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    @media (max-width: 600px) {
+      .container { padding: 16px 12px 44px; }
+      .panel { padding: 15px; border-radius: 16px; }
+      .action-left, .action-bar { flex-direction: column; align-items: stretch; }
+      button, .btn-save { width: 100%; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <!-- App Header -->
+    <header class="app-header">
+      <div class="brand-group">
+        <div class="brand-icon" aria-hidden="true">
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="5" width="20" height="14" rx="3" />
+            <circle cx="8" cy="10" r="1.5" />
+            <path d="M21 15l-5-5-5 5-3-3-6 6" />
+          </svg>
+        </div>
+        <div>
+          <h1 class="app-title">Panorama Studio</h1>
+          <p class="app-subtitle">Seamless 5-Photo Cylindrical & Exposure-Matched Stitcher</p>
+        </div>
+      </div>
+      <div class="offline-badge">
+        <span class="pulse-dot"></span>
+        <span>Offline Ready</span>
+      </div>
+    </header>
+
+    <!-- Upload & Filmstrip Panel -->
+    <section class="panel">
+      <input type="file" id="fileInput" accept="image/*" multiple hidden />
+
+      <div id="dropzone" class="dropzone" role="button" tabindex="0">
+        <div class="dropzone-icon">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+            <polyline points="17 8 12 3 7 8" />
+            <line x1="12" y1="3" x2="12" y2="15" />
+          </svg>
+        </div>
+        <div class="dropzone-title">Add 2 to 5 Overlapping Photos</div>
+        <p class="dropzone-desc">Tap here or drag & drop photos arranged from Left (#1) to Right (#5)</p>
+        <button type="button" id="pickBtn" class="primary">Choose Photos</button>
+      </div>
+
+      <div class="filmstrip-header">
+        <span style="font-size: 0.86rem; font-weight: 600; color: var(--text-primary);">Frame Sequence (Left → Right)</span>
+        <span class="count-pill" id="countPill">0 / 5 Photos</span>
+      </div>
+
+      <div class="slots-grid" id="slotsGrid"></div>
+
+      <div class="action-bar">
+        <div class="action-left">
+          <button type="button" id="stitchBtn" class="primary" disabled>
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
+            </svg>
+            <span>Stitch Panorama</span>
+          </button>
+          <button type="button" id="reverseBtn" class="secondary" disabled>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="17 1 21 5 17 9" />
+              <path d="M3 11V9a4 4 0 0 1 4-4h14" />
+              <polyline points="7 23 3 19 7 15" />
+              <path d="M21 13v2a4 4 0 0 1-4 4H3" />
+            </svg>
+            <span>Reverse (#5 → #1)</span>
+          </button>
+          <button type="button" id="clearBtn" class="danger" disabled>Clear</button>
+        </div>
+
+        <a id="saveBtn" class="btn-save" style="display:none;" download="stitched-panorama.jpg">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+            <polyline points="7 10 12 15 17 10" />
+            <line x1="12" y1="15" x2="12" y2="3" />
+          </svg>
+          <span>Save Panorama</span>
+        </a>
+      </div>
+    </section>
+
+    <!-- Optional AI Vision Assistant Panel (Supports Free Google Gemini & OpenAI) -->
+    <section class="panel">
+      <div class="ai-header">
+        <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+          <span style="font-weight:600; font-size:0.96rem;">AI Vision Assistant</span>
+          <span class="ai-badge">Free Gemini API · Optional</span>
+        </div>
+        <button type="button" id="toggleAiBtn" class="secondary" style="padding:8px 14px; font-size:0.84rem;">
+          Configure AI Key
+        </button>
+      </div>
+
+      <div class="ai-body hidden" id="aiBody">
+        <div class="ai-key-row">
+          <input type="password" id="aiKeyInput" class="ai-input" placeholder="AIza... (Free Gemini) or sk-..." autocomplete="off" />
+          <button type="button" id="saveKeyBtn" class="secondary">Save Key</button>
+          <button type="button" id="clearKeyBtn" class="secondary">Remove</button>
+        </div>
+        <div class="ai-actions">
+          <button type="button" id="aiOrderBtn" class="secondary" disabled>
+            <span>✨ AI Auto-Order Frames (Left → Right)</span>
+          </button>
+          <button type="button" id="aiDescribeBtn" class="secondary" disabled>
+            <span>✨ AI Describe Stitched Panorama</span>
+          </button>
+        </div>
+        <div class="ai-result" id="aiResultBox"></div>
+      </div>
+    </section>
+
+    <!-- Status & Preview Viewer Panel -->
+    <section class="panel" style="margin-bottom:0;">
+      <div class="status-banner" id="statusBox">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;">
+          <circle cx="12" cy="12" r="10" />
+          <line x1="12" y1="16" x2="12" y2="12" />
+          <line x1="12" y1="8" x2="12.01" y2="8" />
+        </svg>
+        <span id="statusText">Select 2 to 5 overlapping photos above to begin.</span>
+      </div>
+
+      <div class="output-viewer" id="outputBox">
+        <div class="output-topbar">
+          <span style="font-weight:600; color:#e2e8f0;">Stitched Result</span>
+          <span id="outputMeta">Auto-Cropped & Exposure Matched</span>
+        </div>
+        <div class="output-canvas-wrap">
+          <canvas id="outCanvas"></canvas>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    const MAX_PHOTOS = 5;
+    const fileInput = document.getElementById('fileInput');
+    const dropzone = document.getElementById('dropzone');
+    const pickBtn = document.getElementById('pickBtn');
+    const slotsGrid = document.getElementById('slotsGrid');
+    const countPill = document.getElementById('countPill');
+    const stitchBtn = document.getElementById('stitchBtn');
+    const reverseBtn = document.getElementById('reverseBtn');
+    const clearBtn = document.getElementById('clearBtn');
+    const saveBtn = document.getElementById('saveBtn');
+    const statusBox = document.getElementById('statusBox');
+    const statusText = document.getElementById('statusText');
+    const outputBox = document.getElementById('outputBox');
+    const outputMeta = document.getElementById('outputMeta');
+    const outCanvas = document.getElementById('outCanvas');
+
+    // AI Vision UI elements (Supports Free Google Gemini & OpenAI)
+    const toggleAiBtn = document.getElementById('toggleAiBtn');
+    const aiBody = document.getElementById('aiBody');
+    const aiKeyInput = document.getElementById('aiKeyInput');
+    const saveKeyBtn = document.getElementById('saveKeyBtn');
+    const clearKeyBtn = document.getElementById('clearKeyBtn');
+    const aiOrderBtn = document.getElementById('aiOrderBtn');
+    const aiDescribeBtn = document.getElementById('aiDescribeBtn');
+    const aiResultBox = document.getElementById('aiResultBox');
+
+    const AI_STORAGE_KEY = 'panorama_studio_ai_key';
+    let hasStitchedOutput = false;
+
+    function getAiKey() {
+      try {
+        return (localStorage.getItem(AI_STORAGE_KEY) || localStorage.getItem('panorama_studio_openai_key') || '').trim();
+      } catch (e) {
+        return '';
+      }
+    }
+
+    function detectProvider(key) {
+      if (key.startsWith('AIza')) return 'gemini';
+      if (key.startsWith('sk-')) return 'openai';
+      return '';
+    }
+
+    function updateAiControls() {
+      const key = getAiKey();
+      const valid = detectProvider(key) !== '';
+      aiOrderBtn.disabled = !valid || photos.length < 2;
+      aiDescribeBtn.disabled = !valid || !hasStitchedOutput;
+    }
+
+    // Initialize saved API key state if present
+    const savedKey = getAiKey();
+    if (savedKey) {
+      aiKeyInput.value = savedKey;
+      const prov = detectProvider(savedKey);
+      toggleAiBtn.textContent = prov === 'gemini' ? 'Gemini Ready ✓' : 'OpenAI Ready ✓';
+    }
+
+    toggleAiBtn.addEventListener('click', () => {
+      const hidden = aiBody.classList.toggle('hidden');
+      if (!hidden) updateAiControls();
+    });
+
+    saveKeyBtn.addEventListener('click', () => {
+      const val = aiKeyInput.value.trim();
+      const prov = detectProvider(val);
+      if (!prov) {
+        setStatus('Please enter a Google Gemini key (starts with AIza...) or an OpenAI key (starts with sk-...).', 'error');
+        return;
+      }
+      try {
+        localStorage.setItem(AI_STORAGE_KEY, val);
+      } catch (e) {}
+      toggleAiBtn.textContent = prov === 'gemini' ? 'Gemini Ready ✓' : 'OpenAI Ready ✓';
+      updateAiControls();
+      setStatus(`${prov === 'gemini' ? 'Google Gemini (Free Tier)' : 'OpenAI'} API key saved locally in your browser.`, 'success');
+    });
+
+    clearKeyBtn.addEventListener('click', () => {
+      try {
+        localStorage.removeItem(AI_STORAGE_KEY);
+        localStorage.removeItem('panorama_studio_openai_key');
+      } catch (e) {}
+      aiKeyInput.value = '';
+      toggleAiBtn.textContent = 'Configure AI Key';
+      aiResultBox.classList.remove('visible');
+      updateAiControls();
+      setStatus('Removed AI API key from browser storage.');
+    });
+
+    let photos = []; // Array of { img, url, name }
+
+    function setStatus(msg, type = 'normal') {
+      statusText.textContent = msg;
+      statusBox.className = 'status-banner';
+      if (type === 'success') statusBox.classList.add('success');
+      if (type === 'error') statusBox.classList.add('error');
+    }
+
+    function renderSlots() {
+      slotsGrid.innerHTML = '';
+      countPill.textContent = `${photos.length} / ${MAX_PHOTOS} Photos`;
+
+      for (let i = 0; i < MAX_PHOTOS; i++) {
+        const slot = document.createElement('div');
+        const item = photos[i];
+        slot.className = item ? 'slot filled' : 'slot';
+
+        const media = document.createElement('div');
+        media.className = 'slot-media';
+
+        const badge = document.createElement('span');
+        badge.className = 'slot-index';
+        badge.textContent = `#${i + 1}`;
+        media.appendChild(badge);
+
+        if (item) {
+          const img = document.createElement('img');
+          img.src = item.url;
+          img.alt = `Frame ${i + 1}`;
+          media.appendChild(img);
+        } else {
+          const empty = document.createElement('div');
+          empty.className = 'slot-empty-label';
+          empty.innerHTML = `
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+              <rect x="3" y="3" width="18" height="18" rx="3" />
+              <line x1="12" y1="8" x2="12" y2="16" />
+              <line x1="8" y1="12" x2="16" y2="12" />
+            </svg>
+            <span>Slot ${i + 1}</span>
+          `;
+          media.appendChild(empty);
+        }
+
+        slot.appendChild(media);
+
+        if (item) {
+          const controls = document.createElement('div');
+          controls.className = 'slot-controls';
+
+          const leftBtn = document.createElement('button');
+          leftBtn.type = 'button';
+          leftBtn.className = 'mini-btn';
+          leftBtn.textContent = '←';
+          leftBtn.title = 'Move Left';
+          leftBtn.disabled = i === 0;
+          leftBtn.addEventListener('click', () => {
+            [photos[i - 1], photos[i]] = [photos[i], photos[i - 1]];
+            renderSlots();
+          });
+
+          const rightBtn = document.createElement('button');
+          rightBtn.type = 'button';
+          rightBtn.className = 'mini-btn';
+          rightBtn.textContent = '→';
+          rightBtn.title = 'Move Right';
+          rightBtn.disabled = i === photos.length - 1;
+          rightBtn.addEventListener('click', () => {
+            [photos[i + 1], photos[i]] = [photos[i], photos[i + 1]];
+            renderSlots();
+          });
+
+          const delBtn = document.createElement('button');
+          delBtn.type = 'button';
+          delBtn.className = 'mini-btn del';
+          delBtn.textContent = '✕';
+          delBtn.title = 'Remove Photo';
+          delBtn.addEventListener('click', () => {
+            URL.revokeObjectURL(item.url);
+            photos.splice(i, 1);
+            renderSlots();
+          });
+
+          controls.appendChild(leftBtn);
+          controls.appendChild(rightBtn);
+          controls.appendChild(delBtn);
+          slot.appendChild(controls);
+        }
+
+        slotsGrid.appendChild(slot);
+      }
+
+      stitchBtn.disabled = photos.length < 2;
+      reverseBtn.disabled = photos.length < 2;
+      clearBtn.disabled = photos.length === 0;
+      updateAiControls();
+    }
+
+    function loadImage(file) {
+      return new Promise((resolve, reject) => {
+        const url = URL.createObjectURL(file);
+        const img = new Image();
+        img.onload = () => resolve({ img, url, name: file.name });
+        img.onerror = () => {
+          URL.revokeObjectURL(url);
+          reject(new Error(`Could not load ${file.name}`));
+        };
+        img.src = url;
+      });
+    }
+
+    async function addFiles(fileList) {
+      const files = Array.from(fileList || []).filter(f => f.type.startsWith('image/'));
+      if (!files.length) return;
+
+      const space = MAX_PHOTOS - photos.length;
+      if (space <= 0) {
+        setStatus('All 5 slots are full. Remove a photo to add another.', 'error');
+        return;
+      }
+
+      const toAdd = files.slice(0, space);
+      try {
+        for (const f of toAdd) {
+          const loaded = await loadImage(f);
+          photos.push(loaded);
+        }
+        renderSlots();
+        setStatus(
+          photos.length >= 2
+            ? `${photos.length} photos loaded. Verify Left → Right order and tap "Stitch Panorama".`
+            : 'Add at least 1 more overlapping photo.'
+        );
+      } catch (err) {
+        setStatus(err.message, 'error');
+      } finally {
+        fileInput.value = '';
+      }
+    }
+
+    pickBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      fileInput.click();
+    });
+
+    dropzone.addEventListener('click', () => fileInput.click());
+    dropzone.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        fileInput.click();
+      }
+    });
+
+    dropzone.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      dropzone.classList.add('dragover');
+    });
+
+    dropzone.addEventListener('dragleave', () => dropzone.classList.remove('dragover'));
+
+    dropzone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dropzone.classList.remove('dragover');
+      addFiles(e.dataTransfer.files);
+    });
+
+    fileInput.addEventListener('change', (e) => addFiles(e.target.files));
+
+    reverseBtn.addEventListener('click', () => {
+      if (photos.length < 2) return;
+      photos.reverse();
+      renderSlots();
+      setStatus('Reversed photo order (#1 ↔ #last).');
+    });
+
+    clearBtn.addEventListener('click', () => {
+      photos.forEach(p => URL.revokeObjectURL(p.url));
+      photos = [];
+      outputBox.classList.remove('visible');
+      saveBtn.style.display = 'none';
+      hasStitchedOutput = false;
+      aiResultBox.classList.remove('visible');
+      renderSlots();
+      setStatus('Cleared. Select 2 to 5 overlapping photos to begin.');
+    });
+
+    function canvasOrImgToJpegDataUrl(source, maxWidth, quality = 0.8) {
+      const srcW = source.naturalWidth || source.width;
+      const srcH = source.naturalHeight || source.height;
+      const scale = Math.min(1, maxWidth / Math.max(1, srcW));
+      const w = Math.max(1, Math.round(srcW * scale));
+      const h = Math.max(1, Math.round(srcH * scale));
+      const tmp = document.createElement('canvas');
+      tmp.width = w;
+      tmp.height = h;
+      tmp.getContext('2d').drawImage(source, 0, 0, w, h);
+      const dataUrl = tmp.toDataURL('image/jpeg', quality);
+      tmp.width = 0;
+      tmp.height = 0;
+      return dataUrl;
+    }
+
+    async function callVisionAI(promptText, imagesArray, maxTokens = 300) {
+      const apiKey = getAiKey();
+      const provider = detectProvider(apiKey);
+      if (!provider) throw new Error('No valid Gemini or OpenAI API key configured.');
+      if (!navigator.onLine) throw new Error('You are currently offline. Connect to the internet to use AI features.');
+
+      if (provider === 'gemini') {
+        const parts = [{ text: promptText }];
+        imagesArray.forEach((item) => {
+          if (item.label) parts.push({ text: item.label });
+          const base64 = item.dataUrl.split(',')[1];
+          parts.push({
+            inlineData: {
+              mimeType: 'image/jpeg',
+              data: base64
+            }
+          });
+        });
+
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ parts }],
+            generationConfig: { maxOutputTokens: maxTokens, temperature: 0.2 }
+          })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data?.error?.message || `Gemini API error (${res.status})`);
+        }
+        return data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || '';
+      }
+
+      // OpenAI fallback
+      const content = [{ type: 'text', text: promptText }];
+      imagesArray.forEach((item) => {
+        if (item.label) content.push({ type: 'text', text: item.label });
+        content.push({
+          type: 'image_url',
+          image_url: { url: item.dataUrl, detail: item.detail || 'low' }
+        });
+      });
+
+      const res = await fetch('https://api.openai.com/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${apiKey}`
+        },
+        body: JSON.stringify({
+          model: 'gpt-4o-mini',
+          messages: [{ role: 'user', content }],
+          max_tokens: maxTokens,
+          temperature: 0.2
+        })
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data?.error?.message || `OpenAI API error (${res.status})`);
+      }
+      return data.choices?.[0]?.message?.content?.trim() || '';
+    }
+
+    aiOrderBtn.addEventListener('click', async () => {
+      if (photos.length < 2) return;
+      aiOrderBtn.disabled = true;
+      setStatus('Asking Vision AI to determine the Left → Right photo order...');
+
+      try {
+        const promptText = `These ${photos.length} overlapping photos form a horizontal panorama. Identify their spatial order from LEFTMOST to RIGHTMOST based on shared landmarks, buildings, horizon, and road geometry. Reply ONLY with a JSON array of 1-based indices, e.g. [3, 1, 2].`;
+        const imagesArray = photos.map((p, idx) => ({
+          label: `Photo #${idx + 1}:`,
+          dataUrl: canvasOrImgToJpegDataUrl(p.img, 480, 0.72),
+          detail: 'low'
+        }));
+
+        const reply = await callVisionAI(promptText, imagesArray, 100);
+        const match = reply.match(/\[[\d,\s]+\]/);
+        if (!match) throw new Error(`Unexpected AI response: ${reply}`);
+
+        const order = JSON.parse(match[0]);
+        if (
+          Array.isArray(order) &&
+          order.length === photos.length &&
+          order.every((n) => Number.isInteger(n) && n >= 1 && n <= photos.length) &&
+          new Set(order).size === photos.length
+        ) {
+          photos = order.map((oneBasedIdx) => photos[oneBasedIdx - 1]);
+          renderSlots();
+          setStatus(`AI reordered frames to Left → Right sequence: [${order.join(' → ')}]. Ready to stitch!`, 'success');
+        } else {
+          throw new Error(`Invalid sequence returned: ${reply}`);
+        }
+      } catch (err) {
+        setStatus(`AI Auto-Order failed: ${err.message}`, 'error');
+      } finally {
+        updateAiControls();
+      }
+    });
+
+    aiDescribeBtn.addEventListener('click', async () => {
+      if (!hasStitchedOutput) return;
+      aiDescribeBtn.disabled = true;
+      setStatus('Analyzing stitched panorama with Vision AI...');
+
+      try {
+        const panoDataUrl = canvasOrImgToJpegDataUrl(outCanvas, 1280, 0.82);
+        const reply = await callVisionAI(
+          'Provide a concise title, a 2-sentence scenic description, and a quick note on lighting/stitch quality for this panoramic photograph.',
+          [{ dataUrl: panoDataUrl, detail: 'high' }],
+          280
+        );
+
+        aiResultBox.textContent = reply;
+        aiResultBox.classList.add('visible');
+        setStatus('AI Vision analysis complete.', 'success');
+      } catch (err) {
+        setStatus(`AI Analysis failed: ${err.message}`, 'error');
+      } finally {
+        updateAiControls();
+      }
+    });
+
+    function toCanvas(img, targetH) {
+      const scale = targetH / img.naturalHeight;
+      const w = Math.round(img.naturalWidth * scale);
+      const h = Math.round(targetH);
+      const c = document.createElement('canvas');
+      c.width = w;
+      c.height = h;
+      c.getContext('2d').drawImage(img, 0, 0, w, h);
+      return c;
+    }
+
+    function getEdgeMap(canvas, maxDim) {
+      const scale = Math.min(1, maxDim / Math.max(canvas.width, canvas.height));
+      const w = Math.max(20, Math.round(canvas.width * scale));
+      const h = Math.max(20, Math.round(canvas.height * scale));
+      const c = document.createElement('canvas');
+      c.width = w;
+      c.height = h;
+      const ctx = c.getContext('2d');
+      ctx.drawImage(canvas, 0, 0, w, h);
+      const data = ctx.getImageData(0, 0, w, h).data;
+      c.width = 0; c.height = 0;
+
+      const luma = new Float32Array(w * h);
+      for (let i = 0, p = 0; i < data.length; i += 4, p++) {
+        luma[p] = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+      }
+
+      const edges = new Float32Array(w * h);
+      for (let y = 1; y < h - 1; y++) {
+        const row = y * w;
+        for (let x = 1; x < w - 1; x++) {
+          const i = row + x;
+          const gx = -luma[i - w - 1] + luma[i - w + 1] - 2 * luma[i - 1] + 2 * luma[i + 1] - luma[i + w - 1] + luma[i + w + 1];
+          const gy = -luma[i - w - 1] - 2 * luma[i - w] - luma[i - w + 1] + luma[i + w - 1] + 2 * luma[i + w] + luma[i + w + 1];
+          edges[i] = Math.hypot(gx, gy);
+        }
+      }
+      return { edges, w, h, scale };
+    }
+
+    function zncc(mapA, mapB, dx, dy) {
+      const x0 = Math.max(1, dx);
+      const x1 = Math.min(mapA.w - 1, dx + mapB.w - 1);
+      const y0 = Math.max(1, dy);
+      const y1 = Math.min(mapA.h - 1, dy + mapB.h - 1);
+      if (x1 - x0 < 8 || y1 - y0 < 8) return -1;
+
+      let sumA = 0, sumB = 0, n = 0;
+      for (let y = y0; y < y1; y++) {
+        const rA = y * mapA.w;
+        const rB = (y - dy) * mapB.w;
+        for (let x = x0; x < x1; x++) {
+          sumA += mapA.edges[rA + x];
+          sumB += mapB.edges[rB + (x - dx)];
+          n++;
+        }
+      }
+
+      const mA = sumA / n;
+      const mB = sumB / n;
+      let num = 0, dA = 0, dB = 0;
+      for (let y = y0; y < y1; y++) {
+        const rA = y * mapA.w;
+        const rB = (y - dy) * mapB.w;
+        for (let x = x0; x < x1; x++) {
+          const a = mapA.edges[rA + x] - mA;
+          const b = mapB.edges[rB + (x - dx)] - mB;
+          num += a * b;
+          dA += a * a;
+          dB += b * b;
+        }
+      }
+      const denom = Math.sqrt(dA * dB);
+      return denom > 1e-6 ? num / denom : -1;
+    }
+
+    function findOffset(canvasA, canvasB) {
+      const cA = getEdgeMap(canvasA, 220);
+      const cB = getEdgeMap(canvasB, 220);
+      const minDx = Math.floor(cA.w * 0.15);
+      const maxDx = Math.floor(cA.w * 0.85);
+      const maxDy = Math.floor(cA.h * 0.12);
+
+      let bestDx = Math.round(cA.w * 0.5);
+      let bestDy = 0;
+      let bestScore = -1;
+
+      for (let dx = minDx; dx <= maxDx; dx++) {
+        for (let dy = -maxDy; dy <= maxDy; dy++) {
+          const s = zncc(cA, cB, dx, dy);
+          if (s > bestScore) {
+            bestScore = s;
+            bestDx = dx;
+            bestDy = dy;
+          }
+        }
+      }
+
+      const fA = getEdgeMap(canvasA, 480);
+      const fB = getEdgeMap(canvasB, 480);
+      const ratio = fA.scale / cA.scale;
+      const cx = Math.round(bestDx * ratio);
+      const cy = Math.round(bestDy * ratio);
+      const win = Math.max(4, Math.ceil(ratio * 2));
+
+      let fineDx = cx;
+      let fineDy = cy;
+      let fineScore = -1;
+      for (let dx = cx - win; dx <= cx + win; dx++) {
+        for (let dy = cy - win; dy <= cy + win; dy++) {
+          const s = zncc(fA, fB, dx, dy);
+          if (s > fineScore) {
+            fineScore = s;
+            fineDx = dx;
+            fineDy = dy;
+          }
+        }
+      }
+
+      return {
+        dx: Math.round(fineDx / fA.scale),
+        dy: Math.round(fineDy / fA.scale),
+        score: fineScore
+      };
+    }
+
+    function computeOverlapGain(canvasA, canvasB, dx, dy) {
+      const x0 = Math.max(0, dx);
+      const x1 = Math.min(canvasA.width, dx + canvasB.width);
+      const y0 = Math.max(0, dy);
+      const y1 = Math.min(canvasA.height, dy + canvasB.height);
+      const ow = x1 - x0;
+      const oh = y1 - y0;
+      if (ow < 12 || oh < 12) return { r: 1, g: 1, b: 1 };
+
+      const dataA = canvasA.getContext('2d').getImageData(x0, y0, ow, oh).data;
+      const dataB = canvasB.getContext('2d').getImageData(x0 - dx, y0 - dy, ow, oh).data;
+
+      let rA = 0, gA = 0, bA = 0, rB = 0, gB = 0, bB = 0, n = 0;
+      for (let i = 0; i < dataA.length; i += 16) {
+        if (dataA[i] > 245 && dataA[i + 1] > 245 && dataA[i + 2] > 245) continue;
+        if (dataB[i] > 245 && dataB[i + 1] > 245 && dataB[i + 2] > 245) continue;
+        rA += dataA[i]; gA += dataA[i + 1]; bA += dataA[i + 2];
+        rB += dataB[i]; gB += dataB[i + 1]; bB += dataB[i + 2];
+        n++;
+      }
+      if (n < 20) return { r: 1, g: 1, b: 1 };
+      const clamp = (v) => Math.max(0.75, Math.min(1.35, v));
+      return {
+        r: clamp(rA / Math.max(1, rB)),
+        g: clamp(gA / Math.max(1, gB)),
+        b: clamp(bA / Math.max(1, bB))
+      };
+    }
+
+    stitchBtn.addEventListener('click', async () => {
+      if (photos.length < 2) return;
+      stitchBtn.disabled = true;
+      setStatus(`Aligning and stitching ${photos.length} photos...`);
+      await new Promise(r => setTimeout(r, 20));
+
+      try {
+        const targetH = Math.min(1400, photos[0].img.naturalHeight);
+        const frames = photos.map(p => toCanvas(p.img, targetH));
+
+        const offsets = [];
+        const gains = [{ r: 1, g: 1, b: 1 }];
+        for (let i = 0; i < frames.length - 1; i++) {
+          const off = findOffset(frames[i], frames[i + 1]);
+          offsets.push(off);
+          const pairGain = computeOverlapGain(frames[i], frames[i + 1], off.dx, off.dy);
+          const prevG = gains[i];
+          const clamp = (v) => Math.max(0.72, Math.min(1.4, v));
+          gains.push({
+            r: clamp(prevG.r * pairGain.r),
+            g: clamp(prevG.g * pairGain.g),
+            b: clamp(prevG.b * pairGain.b)
+          });
+        }
+
+        const placements = [{ x: 0, y: 0, canvas: frames[0], gain: gains[0] }];
+        for (let i = 1; i < frames.length; i++) {
+          const prev = placements[i - 1];
+          placements.push({
+            x: prev.x + offsets[i - 1].dx,
+            y: prev.y + offsets[i - 1].dy,
+            canvas: frames[i],
+            gain: gains[i]
+          });
+        }
+
+        const minX = Math.min(...placements.map(p => p.x));
+        const minY = Math.min(...placements.map(p => p.y));
+        const maxX = Math.max(...placements.map(p => p.x + p.canvas.width));
+        const maxY = Math.max(...placements.map(p => p.y + p.canvas.height));
+
+        const outW = maxX - minX;
+        const outH = maxY - minY;
+
+        const workCanvas = document.createElement('canvas');
+        workCanvas.width = outW;
+        workCanvas.height = outH;
+        const ctx = workCanvas.getContext('2d');
+
+        const layer = document.createElement('canvas');
+        const lCtx = layer.getContext('2d');
+
+        placements.forEach((p, idx) => {
+          const drawX = p.x - minX;
+          const drawY = p.y - minY;
+
+          if (idx === 0) {
+            ctx.drawImage(p.canvas, drawX, drawY);
+            return;
+          }
+
+          const prev = placements[idx - 1];
+          const overlapW = Math.max(20, (prev.x + prev.canvas.width) - p.x);
+          const ramp = Math.min(overlapW, Math.floor(p.canvas.width * 0.85));
+
+          layer.width = p.canvas.width;
+          layer.height = p.canvas.height;
+          lCtx.clearRect(0, 0, layer.width, layer.height);
+          lCtx.drawImage(p.canvas, 0, 0);
+
+          const g = p.gain;
+          if (Math.abs(g.r - 1) > 0.015 || Math.abs(g.g - 1) > 0.015 || Math.abs(g.b - 1) > 0.015) {
+            const imgData = lCtx.getImageData(0, 0, layer.width, layer.height);
+            const d = imgData.data;
+            for (let k = 0; k < d.length; k += 4) {
+              d[k]     = Math.min(255, d[k] * g.r);
+              d[k + 1] = Math.min(255, d[k + 1] * g.g);
+              d[k + 2] = Math.min(255, d[k + 2] * g.b);
+            }
+            lCtx.putImageData(imgData, 0, 0);
+          }
+
+          lCtx.globalCompositeOperation = 'destination-in';
+          const grad = lCtx.createLinearGradient(0, 0, ramp, 0);
+          for (let s = 0; s <= 16; s++) {
+            const t = s / 16;
+            const alpha = 0.5 - 0.5 * Math.cos(Math.PI * t);
+            grad.addColorStop(t, `rgba(0,0,0,${alpha.toFixed(3)})`);
+          }
+          lCtx.fillStyle = grad;
+          lCtx.fillRect(0, 0, layer.width, layer.height);
+          lCtx.globalCompositeOperation = 'source-over';
+
+          ctx.drawImage(layer, drawX, drawY);
+        });
+
+        const cropTop = Math.max(...placements.map(p => p.y - minY));
+        const cropBottom = Math.min(...placements.map(p => (p.y - minY) + p.canvas.height));
+        const finalH = cropBottom - cropTop;
+
+        if (finalH > 80) {
+          outCanvas.width = outW;
+          outCanvas.height = finalH;
+          outCanvas.getContext('2d').drawImage(workCanvas, 0, cropTop, outW, finalH, 0, 0, outW, finalH);
+        } else {
+          outCanvas.width = outW;
+          outCanvas.height = outH;
+          outCanvas.getContext('2d').drawImage(workCanvas, 0, 0);
+        }
+
+        frames.forEach(c => { c.width = 0; c.height = 0; });
+        workCanvas.width = 0; workCanvas.height = 0;
+        layer.width = 0; layer.height = 0;
+
+        const minScore = Math.min(...offsets.map(o => o.score));
+        saveBtn.href = outCanvas.toDataURL('image/jpeg', 0.92);
+        saveBtn.download = `panorama-${Date.now()}.jpg`;
+        saveBtn.style.display = 'inline-flex';
+        hasStitchedOutput = true;
+        updateAiControls();
+        outputBox.classList.add('visible');
+        outputMeta.textContent = `${outW} × ${finalH} px · Match ${(minScore * 100).toFixed(0)}%`;
+        setStatus(`Stitched ${photos.length} photos cleanly (${outW}×${finalH}px).`, 'success');
+      } catch (err) {
+        setStatus(`Stitching failed: ${err.message}`, 'error');
+      } finally {
+        stitchBtn.disabled = false;
+      }
+    });
+
+    renderSlots();
+
+    // Register Service Worker so the app works 100% offline from Home Screen
+    if ('serviceWorker' in navigator && window.location.protocol.startsWith('http')) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').catch(() => {});
+      });
+    }
+  </script>
+</body>
+</html>

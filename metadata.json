@@ -1,0 +1,6 @@
+{
+  "name": "Panorama Studio API",
+  "description": "5-photo panorama stitcher and REST API with server-side alignment, exposure matching, and Gemini Vision scene analysis.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
