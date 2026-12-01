@@ -5,8 +5,6 @@ import { ApiExplorer } from './components/ApiExplorer';
 import type { PhotoSlot, StitchResult } from './types/panorama';
 import { fileToPhotoSlot } from './utils/clientStitcher';
 
-const MAX_PHOTOS = 5;
-
 export default function App() {
   const [activeView, setActiveView] = useState<ActiveView>('studio');
   const [photos, setPhotos] = useState<PhotoSlot[]>([]);
@@ -27,16 +25,9 @@ export default function App() {
     const files = Array.from(fileList ?? []).filter((f) => f.type.startsWith('image/'));
     if (!files.length) return;
 
-    const remaining = MAX_PHOTOS - photos.length;
-    if (remaining <= 0) {
-      setUploadError('All 5 slots are full. Remove a frame before adding another.');
-      return;
-    }
-
     setUploadError(null);
-    const toProcess = files.slice(0, remaining);
     try {
-      const loaded = await Promise.all(toProcess.map((file) => fileToPhotoSlot(file)));
+      const loaded = await Promise.all(files.map((file) => fileToPhotoSlot(file)));
       setPhotos((prev) => [...prev, ...loaded]);
       setActiveView('studio');
     } catch (err) {

@@ -122,6 +122,7 @@ function resizeBilinear(src: RgbaBuffer, targetW: number, targetH: number): Rgba
 
 interface EdgeMap {
   edges: Float32Array;
+  luma: Float32Array;
   w: number;
   h: number;
   scale: number;
@@ -160,7 +161,7 @@ function getEdgeMap(frame: RgbaBuffer, maxDim: number): EdgeMap {
       edges[i] = Math.hypot(gx, gy);
     }
   }
-  return { edges, w, h, scale };
+  return { edges, luma, w, h, scale };
 }
 
 function zncc(mapA: EdgeMap, mapB: EdgeMap, dx: number, dy: number): number {
@@ -202,6 +203,60 @@ function zncc(mapA: EdgeMap, mapB: EdgeMap, dx: number, dy: number): number {
 
   const denom = Math.sqrt(dA * dB);
   return denom > 1e-6 ? num / denom : -1;
+}
+
+function znccCombined(mapA: EdgeMap, mapB: EdgeMap, dx: number, dy: number): number {
+  const x0 = Math.max(1, dx);
+  const x1 = Math.min(mapA.w - 1, dx + mapB.w - 1);
+  const y0 = Math.max(1, dy);
+  const y1 = Math.min(mapA.h - 1, dy + mapB.h - 1);
+  if (x1 - x0 < 8 || y1 - y0 < 8) return -1;
+
+  let sumEA = 0, sumEB = 0, sumLA = 0, sumLB = 0, n = 0;
+  for (let y = y0; y < y1; y++) {
+    const rA = y * mapA.w;
+    const rB = (y - dy) * mapB.w;
+    for (let x = x0; x < x1; x++) {
+      const iA = rA + x;
+      const iB = rB + (x - dx);
+      sumEA += mapA.edges[iA];
+      sumEB += mapB.edges[iB];
+      sumLA += mapA.luma[iA];
+      sumLB += mapB.luma[iB];
+      n++;
+    }
+  }
+
+  const mEA = sumEA / n, mEB = sumEB / n;
+  const mLA = sumLA / n, mLB = sumLB / n;
+  let numE = 0, dEA = 0, dEB = 0;
+  let numL = 0, dLA = 0, dLB = 0;
+
+  for (let y = y0; y < y1; y++) {
+    const rA = y * mapA.w;
+    const rB = (y - dy) * mapB.w;
+    for (let x = x0; x < x1; x++) {
+      const iA = rA + x;
+      const iB = rB + (x - dx);
+      const eA = mapA.edges[iA] - mEA;
+      const eB = mapB.edges[iB] - mEB;
+      numE += eA * eB;
+      dEA += eA * eA;
+      dEB += eB * eB;
+
+      const lA = mapA.luma[iA] - mLA;
+      const lB = mapB.luma[iB] - mLB;
+      numL += lA * lB;
+      dLA += lA * lA;
+      dLB += lB * lB;
+    }
+  }
+
+  const denomE = Math.sqrt(dEA * dEB);
+  const denomL = Math.sqrt(dLA * dLB);
+  const sE = denomE > 1e-6 ? numE / denomE : -1;
+  const sL = denomL > 1e-6 ? numL / denomL : -1;
+  return 0.72 * sE + 0.28 * sL;
 }
 
 function findOffset(frameA: RgbaBuffer, frameB: RgbaBuffer): { dx: number; dy: number; score: number } {
@@ -301,15 +356,15 @@ export function stitchPanoramaServer(
 ): ServerStitchResult {
   const startedAt = Date.now();
 
-  if (!Array.isArray(images) || images.length < 2 || images.length > 5) {
-    throw new ApiError(400, 'INVALID_FRAME_COUNT', 'Provide between 2 and 5 images.');
+  if (!Array.isArray(images) || images.length < 2) {
+    throw new ApiError(400, 'INVALID_FRAME_COUNT', 'Provide at least 2 images.');
   }
 
   const rawFrames = images.map((img, i) => decodeImageDataUrl(img, i));
 
   const requestedH = typeof options.targetHeight === 'number' && Number.isFinite(options.targetHeight)
     ? Math.max(240, Math.min(1400, Math.round(options.targetHeight)))
-    : Math.min(1200, rawFrames[0].height);
+    : Math.min(rawFrames.length > 6 ? 900 : 1200, rawFrames[0].height);
 
   const quality = typeof options.quality === 'number' && Number.isFinite(options.quality)
     ? Math.max(50, Math.min(98, Math.round(options.quality)))
@@ -355,6 +410,13 @@ export function stitchPanoramaServer(
 
   const outW = maxX - minX;
   const outH = maxY - minY;
+  if (outW * outH > 64_000_000) {
+    throw new ApiError(
+      413,
+      'OUTPUT_CANVAS_TOO_LARGE',
+      `Stitched panorama (${outW}x${outH}) exceeds 64M pixel memory budget. Pass a lower targetHeight.`
+    );
+  }
   const workData = new Uint8Array(outW * outH * 4);
   // Fill opaque dark background
   for (let i = 3; i < workData.length; i += 4) {
@@ -455,5 +517,199 @@ export function stitchPanoramaServer(
     gains,
     jpegBuffer,
     imageDataUrl,
+  };
+}
+
+export interface PixelFrameOrderResult {
+  order: number[];
+  confidence: 'high' | 'medium' | 'low';
+  minSeamScore: number;
+  avgSeamScore: number;
+}
+
+function solveDirectedPathDP(scores: number[][]): number[] {
+  const n = scores.length;
+  const numMasks = 1 << n;
+  const NEG_INF = -1e9;
+  const dp = Array.from({ length: numMasks }, () => new Float64Array(n).fill(NEG_INF));
+  const parent = Array.from({ length: numMasks }, () => new Int8Array(n).fill(-1));
+
+  for (let i = 0; i < n; i++) {
+    dp[1 << i][i] = 0;
+  }
+
+  for (let mask = 1; mask < numMasks; mask++) {
+    for (let last = 0; last < n; last++) {
+      if ((mask & (1 << last)) === 0) continue;
+      const curScore = dp[mask][last];
+      if (curScore <= NEG_INF / 2) continue;
+
+      for (let nxt = 0; nxt < n; nxt++) {
+        if ((mask & (1 << nxt)) !== 0) continue;
+        const nextMask = mask | (1 << nxt);
+        const candidate = curScore + scores[last][nxt];
+        if (candidate > dp[nextMask][nxt]) {
+          dp[nextMask][nxt] = candidate;
+          parent[nextMask][nxt] = last;
+        }
+      }
+    }
+  }
+
+  const fullMask = numMasks - 1;
+  let bestEnd = 0;
+  let bestVal = NEG_INF;
+  for (let i = 0; i < n; i++) {
+    if (dp[fullMask][i] > bestVal) {
+      bestVal = dp[fullMask][i];
+      bestEnd = i;
+    }
+  }
+
+  const path: number[] = [];
+  let mask = fullMask;
+  let cur = bestEnd;
+  while (cur !== -1) {
+    path.push(cur);
+    const prev = parent[mask][cur];
+    mask ^= 1 << cur;
+    cur = prev;
+  }
+  path.reverse();
+  return path;
+}
+
+function solveDirectedPathGreedy(scores: number[][]): number[] {
+  const n = scores.length;
+  let bestPath: number[] = [];
+  let bestTotal = -1e9;
+
+  for (let start = 0; start < n; start++) {
+    const used = new Uint8Array(n);
+    const path = [start];
+    used[start] = 1;
+    let total = 0;
+
+    for (let step = 1; step < n; step++) {
+      const cur = path[path.length - 1];
+      let bestNext = -1;
+      let bestEdge = -1e9;
+      for (let cand = 0; cand < n; cand++) {
+        if (!used[cand] && scores[cur][cand] > bestEdge) {
+          bestEdge = scores[cur][cand];
+          bestNext = cand;
+        }
+      }
+      if (bestNext === -1) break;
+      used[bestNext] = 1;
+      path.push(bestNext);
+      total += bestEdge;
+    }
+
+    if (total > bestTotal) {
+      bestTotal = total;
+      bestPath = path;
+    }
+  }
+
+  return bestPath;
+}
+
+export function findOptimalFrameOrder(images: unknown[]): PixelFrameOrderResult | null {
+  if (!Array.isArray(images) || images.length < 2) return null;
+
+  let rawFrames: RgbaBuffer[];
+  try {
+    rawFrames = images.map((img, i) => decodeImageDataUrl(img, i));
+  } catch {
+    // Non-JPEG/PNG input (e.g., WebP) -> let Gemini Vision handle ordering
+    return null;
+  }
+
+  const normH = 160;
+  const maps = rawFrames.map((f) => {
+    const w = Math.max(24, Math.round((f.width / f.height) * normH));
+    const resized = resizeBilinear(f, w, normH);
+    return getEdgeMap(resized, Math.max(w, normH));
+  });
+
+  const n = maps.length;
+  const weightedScores = Array.from({ length: n }, () => new Array<number>(n).fill(-1));
+  const rawScores = Array.from({ length: n }, () => new Array<number>(n).fill(-1));
+
+  for (let i = 0; i < n; i++) {
+    for (let j = 0; j < n; j++) {
+      if (i === j) continue;
+      const mapA = maps[i];
+      const mapB = maps[j];
+
+      const minDx = Math.max(8, Math.floor(mapA.w * 0.14));
+      const maxDx = Math.min(mapA.w - 10, Math.floor(mapA.w * 0.84));
+      const maxDy = Math.floor(mapA.h * 0.18);
+
+      let bestDx = Math.round(mapA.w * 0.5);
+      let bestDy = 0;
+      let bestCoarse = -1;
+
+      for (let dx = minDx; dx <= maxDx; dx += 2) {
+        for (let dy = -maxDy; dy <= maxDy; dy += 2) {
+          const s = znccCombined(mapA, mapB, dx, dy);
+          if (s > bestCoarse) {
+            bestCoarse = s;
+            bestDx = dx;
+            bestDy = dy;
+          }
+        }
+      }
+
+      let bestFine = -1;
+      let fineDx = bestDx;
+      for (let dx = Math.max(minDx, bestDx - 2); dx <= Math.min(maxDx, bestDx + 2); dx++) {
+        for (let dy = Math.max(-maxDy, bestDy - 2); dy <= Math.min(maxDy, bestDy + 2); dy++) {
+          const s = znccCombined(mapA, mapB, dx, dy);
+          if (s > bestFine) {
+            bestFine = s;
+            fineDx = dx;
+          }
+        }
+      }
+
+      const overlapW = Math.min(mapA.w - fineDx, mapB.w);
+      const overlapRatio = overlapW / Math.min(mapA.w, mapB.w);
+      const weight = overlapRatio < 0.2 ? overlapRatio / 0.2 : 1.0;
+
+      rawScores[i][j] = bestFine;
+      weightedScores[i][j] = bestFine * weight;
+    }
+  }
+
+  const path = n <= 12 ? solveDirectedPathDP(weightedScores) : solveDirectedPathGreedy(weightedScores);
+  const seamScores: number[] = [];
+  let forwardSum = 0;
+  let reverseSum = 0;
+  for (let k = 0; k < path.length - 1; k++) {
+    const a = path[k];
+    const b = path[k + 1];
+    seamScores.push(rawScores[a][b]);
+    forwardSum += weightedScores[a][b];
+    reverseSum += weightedScores[b][a];
+  }
+
+  const minSeamScore = Math.min(...seamScores);
+  const avgSeamScore = seamScores.reduce((acc, s) => acc + s, 0) / seamScores.length;
+  const directionalClear = forwardSum > reverseSum;
+
+  let confidence: 'high' | 'medium' | 'low' = 'low';
+  if (directionalClear && minSeamScore >= 0.35 && avgSeamScore >= 0.45) {
+    confidence = 'high';
+  } else if (directionalClear && minSeamScore >= 0.22 && avgSeamScore >= 0.32) {
+    confidence = 'medium';
+  }
+
+  return {
+    order: path.map((idx) => idx + 1),
+    confidence,
+    minSeamScore: Number(minSeamScore.toFixed(4)),
+    avgSeamScore: Number(avgSeamScore.toFixed(4)),
   };
 }

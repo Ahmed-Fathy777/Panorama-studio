@@ -7,6 +7,7 @@ import type {
   StitchResult,
 } from '../types/panorama';
 import { generateSamplePanoramaFrames, resizeDataUrl } from '../utils/clientStitcher';
+import { ApiClientError, parseApiResponse } from '../utils/apiClient';
 
 type EndpointId = 'health' | 'openapi' | 'stitch' | 'auto-order' | 'analyze';
 
@@ -27,13 +28,13 @@ const ENDPOINTS: EndpointSpec[] = [
     path: '/api/v1/panorama/stitch',
     title: 'Stitch Panorama',
     summary:
-      'Aligns 2 to 5 overlapping JPEG or PNG frames using Sobel edge ZNCC correlation, matches per-channel overlap exposure gain, blends seams with a cosine ramp, and auto-crops vertical edges.',
+      'Aligns 2 or more (N) overlapping JPEG or PNG frames using Sobel edge ZNCC correlation, matches per-channel overlap exposure gain, blends seams with a cosine ramp, and auto-crops vertical edges.',
     requestFields: [
       {
         name: 'images',
         type: 'string[]',
         required: true,
-        description: 'Array of 2 to 5 base64 JPEG or PNG data URLs ordered left to right.',
+        description: 'Array of 2 or more (N) base64 JPEG or PNG data URLs ordered left to right.',
       },
       {
         name: 'targetHeight',
@@ -64,13 +65,13 @@ const ENDPOINTS: EndpointSpec[] = [
     path: '/api/v1/panorama/auto-order',
     title: 'AI Auto-Order Frames',
     summary:
-      'Uses Gemini Vision (gemini-4-hydrogen) to inspect 2 to 5 overlapping frames and return their spatial left-to-right 1-based permutation.',
+      'Uses Gemini Vision (gemini-4-hydrogen) to inspect 2 or more (N) overlapping frames and return their spatial left-to-right 1-based permutation.',
     requestFields: [
       {
         name: 'images',
         type: 'string[]',
         required: true,
-        description: 'Array of 2 to 5 base64 image data URLs (JPEG, PNG, or WebP).',
+        description: 'Array of 2 or more (N) base64 image data URLs (JPEG, PNG, or WebP).',
       },
     ],
     responseFields: [
@@ -261,8 +262,20 @@ export const ApiExplorer: React.FC<ApiExplorerProps> = ({
         });
       }
 
-      const raw = await res.json();
       const durationMs = Math.round(performance.now() - started);
+      let raw: Record<string, unknown>;
+      let status = res.status;
+
+      try {
+        raw = await parseApiResponse<Record<string, unknown>>(res);
+      } catch (parseErr) {
+        status = parseErr instanceof ApiClientError ? parseErr.status : res.status;
+        raw = {
+          error: {
+            message: parseErr instanceof Error ? parseErr.message : 'Invalid response from server.',
+          },
+        };
+      }
 
       let previewImage: string | undefined;
       const displayObj = { ...raw };
@@ -272,7 +285,7 @@ export const ApiExplorer: React.FC<ApiExplorerProps> = ({
       }
 
       setLiveResult({
-        status: res.status,
+        status,
         durationMs,
         bodyText: JSON.stringify(displayObj, null, 2),
         previewImage,
@@ -307,7 +320,9 @@ export const ApiExplorer: React.FC<ApiExplorerProps> = ({
           <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-zinc-400 tabular-nums">
             <span>Status: {health?.status === 'ok' ? 'Operational' : 'Connecting'}</span>
             <span aria-hidden="true">·</span>
-            <span>Frames: {health?.limits.minFrames ?? 2}–{health?.limits.maxFrames ?? 5}</span>
+            <span>
+              Frames: {health?.limits.minFrames ?? 2}–{health?.limits.maxFrames ?? 'N (Unlimited)'}
+            </span>
             <span aria-hidden="true">·</span>
             <span>
               Vision AI: {health?.geminiConfigured ? `${health.visionModel} ready` : 'Server key required'}

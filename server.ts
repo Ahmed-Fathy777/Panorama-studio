@@ -8,7 +8,9 @@ import { stitchPanoramaServer } from './server/stitcher.ts';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const PORT = Number(process.env.PORT) || 3000;
+const portArgIdx = process.argv.indexOf('--port');
+const cliPort = portArgIdx >= 0 ? Number(process.argv[portArgIdx + 1]) : NaN;
+const PORT = Number.isFinite(cliPort) ? cliPort : Number(process.env.PORT) || 3000;
 
 interface ApiLogEntry {
   id: string;
@@ -37,13 +39,13 @@ async function createServer() {
   const app = express();
   app.set('trust proxy', true);
 
-  app.use(express.json({ limit: '50mb' }));
+  app.use(express.json({ limit: '150mb' }));
 
   // Malformed JSON or payload-too-large handler
   app.use((err: Error & { status?: number; type?: string }, _req: Request, res: Response, next: NextFunction) => {
     if (err?.type === 'entity.too.large') {
       res.status(413).json({
-        error: { code: 'PAYLOAD_TOO_LARGE', message: 'Request body exceeds the 50 MB limit.' },
+        error: { code: 'PAYLOAD_TOO_LARGE', message: 'Request body exceeds the 150 MB limit.' },
       });
       return;
     }
@@ -69,8 +71,8 @@ async function createServer() {
       visionModel: 'gemini-4-hydrogen',
       limits: {
         minFrames: 2,
-        maxFrames: 5,
-        maxPayloadMb: 50,
+        maxFrames: null,
+        maxPayloadMb: 150,
         maxStitchHeightPx: 1400,
       },
       endpoints: [
@@ -118,7 +120,7 @@ async function createServer() {
         },
         '/api/v1/panorama/stitch': {
           post: {
-            summary: 'Stitch 2 to 5 overlapping JPEG/PNG frames into a seamless panorama',
+            summary: 'Stitch 2 or more (N) overlapping JPEG/PNG frames into a seamless panorama',
             parameters: [
               {
                 name: 'format',
@@ -139,7 +141,6 @@ async function createServer() {
                       images: {
                         type: 'array',
                         minItems: 2,
-                        maxItems: 5,
                         items: { type: 'string', description: 'Base64 JPEG or PNG data URL' },
                       },
                       targetHeight: { type: 'integer', minimum: 240, maximum: 1400 },
@@ -157,7 +158,7 @@ async function createServer() {
         },
         '/api/v1/panorama/auto-order': {
           post: {
-            summary: 'Determine Left-to-Right frame order using Gemini Vision',
+            summary: 'Determine Left-to-Right order for 2 or more (N) frames using Gemini Vision',
             requestBody: {
               required: true,
               content: {
@@ -169,7 +170,6 @@ async function createServer() {
                       images: {
                         type: 'array',
                         minItems: 2,
-                        maxItems: 5,
                         items: { type: 'string', description: 'Base64 image data URL' },
                       },
                     },
@@ -279,6 +279,7 @@ async function createServer() {
       const status = err instanceof ApiError ? err.status : 500;
       const code = err instanceof ApiError ? err.code : 'AUTO_ORDER_FAILED';
       const message = err instanceof Error ? err.message : 'Failed to order frames with Gemini Vision.';
+      const retryAfterSeconds = err instanceof ApiError ? err.retryAfterSeconds : undefined;
       recordActivity({
         method: 'POST',
         path: '/api/v1/panorama/auto-order',
@@ -286,7 +287,10 @@ async function createServer() {
         durationMs,
         summary: `Error: ${code}`,
       });
-      res.status(status).json({ error: { code, message } });
+      if (retryAfterSeconds) {
+        res.setHeader('Retry-After', String(retryAfterSeconds));
+      }
+      res.status(status).json({ error: { code, message, retryAfterSeconds } });
     }
   });
 
@@ -311,6 +315,7 @@ async function createServer() {
       const status = err instanceof ApiError ? err.status : 500;
       const code = err instanceof ApiError ? err.code : 'ANALYZE_FAILED';
       const message = err instanceof Error ? err.message : 'Failed to analyze panorama with Gemini Vision.';
+      const retryAfterSeconds = err instanceof ApiError ? err.retryAfterSeconds : undefined;
       recordActivity({
         method: 'POST',
         path: '/api/v1/panorama/analyze',
@@ -318,7 +323,10 @@ async function createServer() {
         durationMs,
         summary: `Error: ${code}`,
       });
-      res.status(status).json({ error: { code, message } });
+      if (retryAfterSeconds) {
+        res.setHeader('Retry-After', String(retryAfterSeconds));
+      }
+      res.status(status).json({ error: { code, message, retryAfterSeconds } });
     }
   });
 

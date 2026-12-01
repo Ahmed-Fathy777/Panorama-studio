@@ -54,7 +54,7 @@ export interface HealthResponse {
   visionModel: string;
   limits: {
     minFrames: number;
-    maxFrames: number;
+    maxFrames: number | null;
     maxPayloadMb: number;
     maxStitchHeightPx: number;
   };
